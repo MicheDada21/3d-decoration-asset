@@ -5,40 +5,98 @@ description: "Builds 3D and animated web assets from a reference image or a prom
 
 # 3D decoration asset
 
-The goal is an asset that keeps the reference's identity, runs at the lightest rendering tier that delivers the behavior, and is proven in a real browser. Generation runs in the cloud through a provider adapter, so the machine needs no model weights, GPU stack or 3D suite.
+Deliver an asset that keeps the reference identity, uses the **lightest rendering tier** that achieves the behavior, and is verified in a real browser. Prefer cloud generation through the provider adapter so the machine needs no local weights or DCC suite.
 
 ## Rendering tiers
 
 | The behavior needs | Deliver |
 |---|---|
 | A transform of an existing image (tilt, glow, mask, reveal) | CSS, SVG or Canvas |
-| A character that turns toward the cursor | A sprite sheet or aligned image states |
-| An object turned by drag or scrubbed by scroll, up to 360° | An image sequence |
-| An ambient loop with no input | A muted, inline video |
-| Free rotation, dynamic lighting or articulated motion | A textured GLB |
+| A character that turns toward the cursor | Aligned **image states** (WebP/PNG), not seeking video |
+| An object turned by drag or scrubbed by scroll, up to 360° | Image sequence |
+| An ambient loop with no input | Muted inline video |
+| Free rotation, dynamic lighting or articulated motion | Textured **GLB** |
 
-A rendered picture of an object is an image asset. Call an asset 3D only when it is a GLB that passes `scripts/inspect-glb.mjs`.
+A rendered picture is an image asset. Call something 3D only when it is a GLB that passes `scripts/inspect-glb.mjs`.
 
-## Providers
+## Pick an execution stack
 
-Runware is the default backend and its adapter is [references/runware.md](references/runware.md). Another provider fits the same steps when it offers live pricing, accepts uploaded reference images and returns downloadable files; record its equivalents in the manifest.
+After the tier is fixed, choose **one** primary stack. You may switch stack after a failed pilot without asking again if the new stack stays within the approved budget; going over budget always needs approval.
+
+| Tier | Stack options (simplest first) | When to use |
+|---|---|---|
+| CSS / SVG / Canvas | Hand-coded or export from design | Parallax, hover reveals, no new pixels |
+| Cursor mascot (sprites) | **A** Full-frame video → matte → grid poses | Subject can move slightly (fox, ninja with local head comp) |
+| | **B** Head-patch video + key frame | Body, tail, wings, feet must not move between poses (dragon, heavy props) |
+| | **C** Still grid only (diffusion per pose) | Video fails twice; ≤12 poses; higher per-frame cost OK |
+| Image sequence 360° | **D** Local turntable render (`mascot-render` + GLB) | Predictable spin, no generative drift |
+| | **E** Generative multi-view | No GLB yet; budget for many stills |
+| Ambient loop | **F** One loop video (Veo / render) + poster WebP | No pointer mapping |
+| GLB | **G** Photo → Trellis / similar → inspect GLB | True 3D interaction later |
+
+Playbook for stack **B**: [references/cursor-mascot-pipeline.md](references/cursor-mascot-pipeline.md).
+
+Provider defaults: [references/runware.md](references/runware.md).
 
 ## Steps
 
-1. Brief. Read the request, every reference image, the target page and its components, the front-end stack and the viewports. Done when you can state in one line the behavior, the input that drives it, the tier from the table and whether a supplied or existing asset already covers it. When it does, go to step 5.
+1. **Brief.** Read the request, reference images, target page/components, stack and viewports. Done when one line states: behavior, input driver, **tier + stack letter**, and whether existing assets already suffice. If they do, jump to step 5.
 
-2. Asset plan. Fix camera, framing, scale, lighting, palette and the subject's identifying traits. List every state the tier needs (view, gaze angle, frame count) with one shared crop and a safe margin so no pose clips. Mark every side the reference does not show as inferred. Done when each state has a row in the plan.
+2. **Asset plan.** Fix camera, framing, scale, lighting, palette, identifying traits. Table every state (id, gaze x/y or angle, source: video segment / still / render). One shared crop; safe margin; mark inferred sides. For stack B, list head polygon strategy and body anchor regions for alignment. Done when each state has a row.
 
-3. Cost approval. Follow the provider adapter to pick a model and read its live price, input schema and license. Show the user the model, the price per attempt, the attempts the plan needs and the total. Generate only after the user approves that budget in chat, and ask again before going past it. Ask before uploading a reference the user may consider confidential. Done when the user has approved model and budget.
+3. **Cost approval.** Pick models via the adapter; read live price and license. Show: model AIR, price per attempt, **pilot cost + batch cost + matte/export**, total. Generate only after budget approval; ask again before exceeding it. Ask before uploading confidential references. Done when approved.
 
-4. Pilot, then batch. Generate one state or one short clip first. Compare it with the reference and reject identity drift, wrong anatomy, framing errors and perspective that disagrees with the other states. Each state gets three rounds; after the third failed round, stop that state and report the defect with the best attempt. Done when every state in the plan is accepted or reported as failed. Label each deliverable as what it is, so a mock-up stays a mock-up.
+4. **Pilot, then batch — mandatory order.**
 
-5. Interaction. Map each accepted asset to a normalized input such as cursor x and y, angle, scroll progress or hover. Smooth the input, clamp both ends and give touch devices a defined behavior. Use sprites or image sequences when the interaction needs random frame access, because video seeking lags behind a cursor. Done when both ends of every input range show the intended state.
+   - Run **exactly one pilot** before any batch: one clip, one axis, or one GLB, as defined in the plan.
+   - Reject: identity drift, wrong anatomy, framing drift, extra limbs, camera motion when forbidden, perspective mismatch.
+   - **Per state or axis:** max **three** generation rounds; then stop, log the defect, ship best effort only if the user accepts it in writing.
+   - **Escalation ladder** (cursor mascot, body must stay locked):
+     1. Full-body Veo with first=last frame lock on key image.
+     2. **Close plate** head-turn clips → head-patch onto full-body key (see playbook).
+     3. Single-pose still diffusion for failed extremes only.
+   - Do **not** start parallel clips on all axes until the pilot for the hardest axis (usually horizontal profile or diagonal) passes inspection.
+   - Label deliverables (pilot vs production, mock-up vs final).
 
-6. Integration. Make the smallest change that ships the behavior, inside the project's design system and existing libraries. Put web-delivery files in the project's public assets directory and keep references and generation records outside it. Pause loops while offscreen and serve a static frame under `prefers-reduced-motion`. Done when the feature works and temporary debug code is gone.
+5. **Interaction.** Map assets to normalized input (cursor x/y, angle, scroll, hover). Smooth, clamp, touch behavior defined. Sprites/sequences for pointer-driven poses; video only for ambient loops. Done when both ends of each input range match the plan.
 
-7. Proof. Run the project's checks, then open the page in a real browser at desktop and mobile widths. Observe movement, crop, aspect ratio, transparency, pointer and focus behavior, loading, console errors and transfer size. For a GLB, run `node scripts/inspect-glb.mjs <file>`: it must exit 0, list textures for a textured model and list an animation when one is claimed. Capture a frame beside the reference. Done when every check has observed evidence or is listed as unverified.
+6. **Integration.** Smallest code change; design system intact. Web files in project `public/`; generation artifacts **outside** the repo. Pause offscreen loops; static frame under `prefers-reduced-motion`. Done when shipped and debug code removed.
+
+7. **Proof.** Project checks; real browser at desktop + mobile widths. Movement, crop, alpha, pointer, loading, console, transfer size. GLB: `node scripts/inspect-glb.mjs <file>` exit 0. Side-by-side still vs reference. Done when evidenced or listed unverified.
+
+## Spending and logs
+
+In the work directory (outside the repo), maintain **`spend.log`**: one line per paid call with date, model AIR, task UUID, cost, purpose. Sum before each new batch and compare to the approved cap.
+
+Append every Runware JSON `cost` from `run.log` files; do not guess totals.
 
 ## Manifest
 
-Hand over the component, the assets and a short manifest with file paths, model identifiers, source images, license, credits spent, runtime requirements, interaction behavior, file sizes, the checks run with their outcome and any defect left open.
+Deliver **MANIFEST.md** with the component path and:
+
+| Field | Content |
+|---|---|
+| Tier + stack | e.g. cursor mascot B (head-patch) |
+| Models | AIR, resolution, duration per step |
+| Sources | Reference files, licenses (CC0, user photo, etc.) |
+| Outputs | Public paths + work dir paths |
+| Poses / states | Count, ids, known bad frames |
+| **Total spend** | From `spend.log` |
+| Interaction | Input mapping, `headY` or equivalent |
+| Sizes | Total KB, per-frame average |
+| Checks | Tests run, browser proof |
+| Open defects | e.g. `l9` alignment artifact at full size |
+
+## Pioneer stacks (optional, same steps)
+
+Use when the simplest stack cannot meet the plan; record the choice in the manifest.
+
+| Goal | Tools | Tradeoff |
+|---|---|---|
+| Max body lock | OpenCV LK align + head mask (no AI comp) | Build script once; cheap batch |
+| Max identity on stills | IP-Adapter / ref-image batch (`google:4@3`) | No motion between stills; more API calls |
+| GLB from one photo | Trellis 2, Meshy, CSM | inspect-glb; local turntable for spin |
+| No video at all | 9–52 stills with shared ref | Highest control, highest matte cost |
+| Lightweight “3D” | Layered PNG parallax | Not true rotation |
+
+Flexibility is in **which stack letter** you pick, not in skipping pilot, cost logging, or manifest.

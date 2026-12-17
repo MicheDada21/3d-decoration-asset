@@ -28,6 +28,8 @@ Run this once per machine. Every command here is free.
 
 5. Download accepted files right away, since generated media URLs expire. Commit only the optimized web files.
 
+6. Record spend. Run with `includeCost=true` when the schema allows it; append `"cost"` from the JSON to `spend.log` in the work directory (see SKILL.md). Use `runware result <taskUUID>` after interruptions so the same task is not billed twice.
+
 ## REST fallback
 
 When the CLI is missing, send `POST https://api.runware.ai/v1` with a JSON array body and `Authorization: Bearer $RUNWARE_API_KEY`. Each task object carries its task type, a UUID v4 `taskUUID`, a model AIR and the fields from the model's schema. Long tasks finish asynchronously, so poll until the result arrives and report a task as done only once its output exists.
